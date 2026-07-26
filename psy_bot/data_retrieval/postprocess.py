@@ -5,6 +5,8 @@ import re
 import unicodedata
 import os
 import json
+from pypdf import PdfReader
+
 
 def normalize(text):
     """Normalizes based on unicodedata NFKC"""
@@ -67,6 +69,28 @@ def read_text(file):
         text = f.read()
     return text
 
+def read_pdf(path):
+    reader = PdfReader(path)
+
+    text = ""
+
+    for page in reader.pages:
+        page_text = page.extract_text()
+        if page_text:
+            text += page_text + "\n"
+
+    return text
+
+def read_document(path):
+    if path.endswith(".txt"):
+        return read_text(path)
+
+    elif path.endswith(".pdf"):
+        return read_pdf(path)
+
+    else:
+        print(f"Unsupported file type: {path}") # TODO change to log
+
 def read_jsonl(path):
 
     data = []
@@ -77,22 +101,37 @@ def read_jsonl(path):
     return data
 
 
+def clean_store_articles(files_data_path, output_jsonl_path, overwrite=False):
 
-def clean_store_articles(files_data_path, output_jsonl_path):
+    processed = set()
 
-    files = os.listdir(files_data_path)
+    if not overwrite and os.path.exists(output_jsonl_path):
+        with open(output_jsonl_path, "r", encoding="utf-8") as f:
+            for line in f:
+                article = json.loads(line)
+                processed.add(article["file_name"])
 
-    with open(output_jsonl_path, "w", encoding="utf-8") as out:
+    mode = "w" if overwrite else "a"
 
-        for file in files:
-            if file.startswith('.'):
+    with open(output_jsonl_path, mode, encoding="utf-8") as out:
+
+        for file in os.listdir(files_data_path):
+
+            if file.startswith("."):
+                continue
+
+            if file in processed:
+                print(f"Skipping {file}")
                 continue
 
             path = os.path.join(files_data_path, file)
+
             try:
-                text = read_text(path)
-            except:
-                print(f'problem with file {file}')
+                text = read_document(path)
+            except Exception as e:
+                print(f"Problem with {file}: {e}")
+                continue
+
             text_dict = postprocess_text(text, file)
 
             json.dump(text_dict, out, ensure_ascii=False)
@@ -120,7 +159,7 @@ if __name__ == '__main__':
     )
 
     args = parser.parse_args()
-    clean_store_articles(args.input_data_path, args.output_data_path)
+    clean_store_articles(args.input_data_path, args.output_data_path, overwrite=False)
 
 
 
